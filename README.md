@@ -365,7 +365,7 @@ class TrackedAnimationDemo(Scene):
 #### CallBackAnimation
 
 A wrapper allowing a function call to be performed during an animation.
-Shamelessly stolen from @nikolaj on manim's discord server!
+Shamelessly stolen (and adapted) from @nikolaj on manim's discord server.
 
 ```  
 

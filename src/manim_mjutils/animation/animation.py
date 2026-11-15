@@ -172,47 +172,76 @@ class TrackedAnimationMixin:
 class CallbackAnimation(m.Animation):
     """A wrapper allowing a function call to be performed during an animation.
 
-    Unlike :class:`~.ApplyMethod`, this accepts all functions, not only mobject methods
-    (and mobject methods should be used with great care).
+    Unlike :class:`~.ApplyMethod`, this accepts all functions, not only mobject methods.
 
-    Heavily inspired (actually completely stolen) from @nikolaj on manim discord server.
+    Heavily inspired from @nikolaj on manim discord server.
 
     Parameters
     ----------
+    mobject
+        The mobject to be animated. `None` by default.
+    *args
+        Any positional arguments passed to the parent Animation class.
     callback
         The function that will be called during the animation.
-    args
-        Any positional arguments to be passed when applying the method.
+    callback_args
+        Any positional arguments to be passed when invoking the callback.
+    callback_kwargs
+        Any keyword arguments to be passed when invoking the callback.
     delay
         Defines the delay after which the function is called. This time is relative to
         the total duration of the animation (independently of any rate functions).
             0.0 = immediately when this animation starts.
             1.0 = at the very end.
     kwargs
-        Any keyword arguments passed to :class:`~.Animation`.
+        Any keyword arguments passed to the parent Animation class.
+
+    Examples
+    --------
+    from manim import *
+    from manim_mjutils import CallbackAnimation
+
+    # Only a callback, no animation
+    class CallbackDemo(Scene):
+        def construct(self) -> None:
+            anim =  CallbackAnimation(callback=lambda: print("called"))
+            self.play(anim)
+
+    # Mix a callback and an actual animation
+    class CallbackWithAnimationDemo(Scene):
+        def construct(self) -> None:
+            class CBFadeIn(CallbackAnimation, FadeIn): ...
+
+            anim = CBFadeIn(Circle(), callback=lambda: print("called"))
+            self.play(anim)
 
     """
 
     def __init__(
         self,
-        callback: Callable[..., Any],
+        mobject: m.Mobject | None = None,
         *args: Any,
+        callback: Callable[..., Any],
+        callback_args: tuple[Any, ...] = (),
+        callback_kwargs: dict[str, Any] | None = None,
         delay: float = 0.0,
         **kwargs: Any,
     ) -> None:
         self._callback = callback
-        self._args = args
+        self._args = callback_args
+        self._kwargs = callback_kwargs or {}
         self._delay = delay
         self._called = False
-        super().__init__(None, **kwargs)
+        super().__init__(mobject, *args, **kwargs)
 
     def begin(self) -> None:
         self._called = False
         super().begin()
 
     def interpolate(self, alpha: float) -> None:
+        super().interpolate(alpha)
         if not self._called and alpha >= self._delay:
-            self._callback(*self._args)
+            self._callback(*self._args, **self._kwargs)
             self._called = True
 
 
