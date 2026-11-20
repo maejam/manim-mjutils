@@ -20,6 +20,9 @@
       - [LazyAnimation](#lazyanimation)
       - [TrackedAnimationMixin](#trackedanimationmixin)
       - [CallBackAnimation](#callbackanimation)
+      - [VariableParametersAnimationMixin](#VariableParametersAnimationMixin)
+      - [Destruction](#Destruction)
+      - [Structural](#Structural)
   - [UI](#ui)
     - [Buttons](#Buttons)
     - [Cursor](#Cursor)
@@ -400,10 +403,20 @@ class VariableParameterDemo(Scene):
 
 ---  
 
-#### Shatter
+#### Destruction
 
-An Animation that disperses a mobject's family members into independent pieces that fly radially outward, spin, and fade. Pieces are removed from the scene on cleanup (if remover is True).
+Concrete animations meant to make mobjects disappear.
+
+* `Shatter`: an Animation that disperses a mobject's family members into independent pieces that fly radially outward, spin, and fade. Pieces are removed from the scene on cleanup (if remover is True).
 Supports dispersion distance, rotation amplitude, fade toggle and a seed for reproducible renders.
+
+---  
+
+#### Structural
+
+* `AddToMobject`: an Animation that adds mobjects as submobjects to another mobject. It is similar to the ``Add`` animation, except it adds to another mobject and not to the scene itself.
+
+* `RemoveFromMobject`: the mirror Animation of ``AddToMobject``.
 
 ---  
 
