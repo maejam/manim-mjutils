@@ -1,8 +1,8 @@
-from typing import Literal, cast, overload
+from typing import Any, Literal, Self, cast, overload
 
 import manim as m
 import numpy as np
-from manim.typing import Point3D
+from manim.typing import Point3D, Point3D_Array
 from numpy.typing import NDArray
 
 
@@ -300,3 +300,143 @@ def clip_vmobject(
             result_group.add(cropped_child)
 
     return result_group
+
+
+_REFERENCE_POINTS = (
+    np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 1.0, 1.0],
+        ]
+    )
+    * 1e-02
+)
+"""Five well-separated, non-coplanar reference points for lstsq robustness.
+
+The Anchor is deliberately kept as small as possible so as not to add to the
+bounding boxes of the mobjects it is a part of.
+"""
+
+
+class Anchor(m.Mobject):
+    """An invisible mobject recording every transformation applied to it.
+
+    An Anchor holds a set of *reference points* and carries them through
+    every transformation applied by the animation machinery. Being a regular
+    :class:`~.Mobject` its current pose always reflects the composition of
+    the transformations it underwent.
+
+    The accumulated transformation is recovered through
+    :meth:`get_affine_map`, which returns it as an affine map relative to
+    the reference points.
+
+    Parameters
+    ----------
+    reference_points
+        The points defining the anchor's reference pose, as an array
+        of shape ``(n, 3)``. Must contain at least 4 points, not all
+        lying in a common plane, so that a 3D affine map can be
+        recovered unambiguously by :meth:`get_affine_map`. Defaults
+        to a set of five points that should work for most use cases.
+    *args
+        Additional arguments forwarded to :class:`~.Mobject`.
+    **kwargs
+        Additional keyword arguments forwarded to
+        :class:`~.Mobject`.
+
+    Examples
+    --------
+    ::
+
+        # Record the transformations applied to the Anchor
+        anchor = Anchor()
+        anchor.scale(2).rotate(PI / 4).shift(RIGHT * 3)
+
+        # Apply the accumulated transformations to another Mobject
+        rect = Rectangle()
+        anchor.apply_current_pose_to(rect)
+
+    Notes
+    -----
+    The recovered map is exact if the anchor only underwent affine
+    transformations (rotations, scalings, shears, shifts, ...). After
+    non-affine operations such as pointwise functions, the returned map
+    is a least-squares approximation of the accumulated deformation.
+
+    An Anchor holds no visible geometry and is not meant to be rendered
+    or animated for its own sake.
+
+    See Also
+    --------
+    :meth:`get_affine_map`
+    """
+
+    def __init__(
+        self, reference_points: Point3D_Array | None = None, *args: Any, **kwargs: Any
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.points = (
+            np.array(reference_points)
+            if reference_points is not None
+            else np.array(_REFERENCE_POINTS)
+        )
+        self.reference_points = np.array(self.points)
+
+    def interpolate_color(
+        self, mobject1: m.Mobject, mobject2: m.Mobject, alpha: float
+    ) -> Self:
+        return self
+
+    def get_affine_map(self) -> tuple[np.ndarray, np.ndarray]:
+        """Recover the accumulated transformation as an affine map.
+
+        Computes the affine map sending the reference points to the
+        anchor's current points, i.e. the ``(linear, translation)`` pair
+        satisfying ``current = points @ linear.T + translation``. It is
+        obtained by solving the system in the least-squares sense, which
+        is exact if the anchor has only undergone affine transformations
+        and approximate otherwise.
+
+        Returns
+        -------
+        tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
+            The linear part of the map, as a 3x3 matrix, and its
+            translation part, as a vector of length 3. The linear part
+            applies first, then the translation.
+        """
+        # Stack the translation vector to the transformation matrix
+        reference = np.hstack(
+            [
+                self.reference_points,
+                np.ones((len(self.reference_points), 1)),
+            ]
+        )
+
+        solution, *_ = np.linalg.lstsq(reference, self.points, rcond=None)
+        linear = solution[:3, :].T  # 3x3
+        translation = solution[3, :]  # 3
+        return linear, translation
+
+    def apply_current_pose_to(self, mobject: m.Mobject) -> None:
+        """Apply the accumulated transformations to a Mobject.
+
+        Parameters
+        ----------
+        mobject
+            The mobject to apply the transformations to.
+        """
+        linear, translation = self.get_affine_map()
+        mobject.points = mobject.points @ linear.T + translation
+
+    def scale_factor(self) -> float:
+        """Probe the accumulated scale factor.
+
+        The cube root of ``|det|`` is exact for uniform scales.
+        Under anisotropic transforms it is the volume-preserving
+        scalar approximation.
+        """
+        linear, _ = self.get_affine_map()
+        return float(abs(np.linalg.det(linear)) ** (1 / 3))

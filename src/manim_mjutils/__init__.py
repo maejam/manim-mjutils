@@ -9,6 +9,7 @@ from .animation.structural import AddToMobject as AddToMobject
 from .animation.structural import RemoveFromMobject as RemoveFromMobject
 from .code import get_styles_list as get_styles_list
 from .code import highlight_code as highlight_code
+from .mobject.geometry import Anchor as Anchor
 from .mobject.geometry import clip_vmobject as clip_vmobject
 from .mobject.geometry import get_bounds as get_bounds
 from .mobject.geometry import is_inside_bounds as is_inside_bounds

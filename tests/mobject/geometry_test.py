@@ -2,7 +2,7 @@ import manim as m
 import numpy as np
 import pytest
 
-from manim_mjutils import clip_vmobject, get_bounds, is_inside_bounds
+from manim_mjutils import Anchor, clip_vmobject, get_bounds, is_inside_bounds
 
 
 # ----------------------------------------------------------------------
@@ -545,3 +545,158 @@ def test_touching_boundary():
     assert isinstance(result[0], m.Intersection)
     result = clip_vmobject(small_square, square, strict=True)
     assert len(result) == 0
+
+
+# --------------------------------------------------------------------
+# Anchor
+# --------------------------------------------------------------------
+ATOL = 1e-12
+
+
+def apply_map(
+    points: np.ndarray, linear: np.ndarray, translation: np.ndarray
+) -> np.ndarray:
+    """Apply an (linear, translation) pair per the documented convention."""
+    return points @ linear.T + translation
+
+
+def test_affine_map_shapes():
+    linear, translation = Anchor().get_affine_map()
+    assert linear.shape == (3, 3)
+    assert translation.shape == (3,)
+
+
+def test_default_reference_points_are_non_coplanar():
+    anchor = Anchor()
+    stacked = np.hstack([anchor.reference_points, np.ones((5, 1))])
+    assert np.linalg.matrix_rank(stacked) == 4
+
+
+def test_default_reference_points_are_small():
+    # They must not inflate the bounding box of mobjects they are embedded in.
+    anchor = Anchor()
+    assert np.abs(anchor.reference_points).max() < 0.05
+
+
+def test_custom_reference_points_are_copied():
+    points = np.array(
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 3.0]]
+    )
+    anchor = Anchor(points)
+    points[:] = 42.0  # mutating the caller's array must not leak in
+    np.testing.assert_array_equal(anchor.points, anchor.reference_points)
+    assert anchor.reference_points.max() != 42.0
+
+
+def test_identity_map_on_fresh_anchor():
+    linear, translation = Anchor().get_affine_map()
+    np.testing.assert_allclose(linear, np.eye(3), atol=ATOL)
+    np.testing.assert_allclose(translation, np.zeros(3), atol=ATOL)
+
+
+def test_shift_is_exact():
+    anchor = Anchor()
+    offset = np.array([1.5, -2.0, 0.25])
+    anchor.shift(offset)
+    linear, translation = anchor.get_affine_map()
+    np.testing.assert_allclose(linear, np.eye(3), atol=ATOL)
+    np.testing.assert_allclose(translation, offset, atol=ATOL)
+
+
+def test_rotation_is_exact():
+    anchor = Anchor()
+    anchor.rotate(m.PI / 4)
+    linear, _ = anchor.get_affine_map()
+    np.testing.assert_allclose(linear @ linear.T, np.eye(3), atol=ATOL)  # orthogonal
+    np.testing.assert_allclose(np.linalg.det(linear), 1.0, atol=ATOL)
+    # Rotation about ORIGIN: reference point [1, 0, 0] must land at (cos, sin, 0).
+    expected = np.array([np.cos(m.PI / 4), np.sin(m.PI / 4), 0.0])
+    np.testing.assert_allclose(
+        apply_map(np.array([[1.0, 0.0, 0.0]]), linear, np.zeros(3))[0],
+        expected,
+        atol=ATOL,
+    )
+
+
+def test_uniform_scale_is_exact():
+    anchor = Anchor()
+    anchor.scale(2)
+    linear, _ = anchor.get_affine_map()
+    np.testing.assert_allclose(linear, 2 * np.eye(3), atol=ATOL)
+
+
+def test_anisotropic_stretch_is_exact():
+    anchor = Anchor()
+    anchor.stretch(2, dim=0).stretch(0.5, dim=1)
+    linear, _ = anchor.get_affine_map()
+    np.testing.assert_allclose(linear, np.diag([2.0, 0.5, 1.0]), atol=ATOL)
+
+
+def test_shear_is_exact():
+    anchor = Anchor()
+    anchor.apply_matrix(np.array([[1, 1, 0], [0, 1, 0], [0, 0, 1]]))
+    linear, _ = anchor.get_affine_map()
+    np.testing.assert_allclose(linear, [[1, 1, 0], [0, 1, 0], [0, 0, 1]], atol=ATOL)
+
+
+def test_map_sends_reference_points_to_current_points():
+    anchor = Anchor()
+    anchor.scale(1.3).rotate(m.PI / 3, axis=m.OUT).shift(np.array([0.4, -1.1, 2.2]))
+    linear, translation = anchor.get_affine_map()
+    np.testing.assert_allclose(
+        apply_map(anchor.reference_points, linear, translation),
+        anchor.points,
+        atol=ATOL,
+    )
+
+
+def test_apply_current_pose_to_does_not_alias_input_points():
+    anchor = Anchor()
+    anchor.shift(np.array([1, 2, 3]))
+    square = m.Square()
+    before = square.points.copy()
+    anchor.apply_current_pose_to(square)
+    square.points[:] = 0.0  # subsequent mutation must not corrupt the anchor
+    np.testing.assert_allclose(anchor.points, anchor.reference_points + [1, 2, 3])
+    np.testing.assert_allclose(anchor.reference_points, Anchor().reference_points)
+
+
+def test_apply_current_pose_to_returns_none():
+    assert Anchor().apply_current_pose_to(m.Dot()) is None
+
+
+def test_mild_non_affine_deformation_is_approximated():
+    # After a non-affine operation the map is a least-squares fit: it must
+    # remain finite, affine, and within the magnitude of the distortion.
+    anchor = Anchor()
+    wobble = 0.01
+    anchor.apply_function(lambda p: p + wobble * np.sin(3 * p[0]) * m.RIGHT)
+    linear, translation = anchor.get_affine_map()
+    assert np.all(np.isfinite(linear))
+    assert np.all(np.isfinite(translation))
+    residual = apply_map(anchor.reference_points, linear, translation) - anchor.points
+    assert np.abs(residual).max() < 2 * wobble
+
+
+def test_scale_factor_after_uniform_scale():
+    anchor = Anchor()
+    anchor.scale(3)
+    assert anchor.scale_factor() == pytest.approx(3.0)
+
+
+def test_scale_factor_ignores_rotation():
+    anchor = Anchor()
+    anchor.rotate(m.PI / 3).rotate(m.PI / 5, axis=m.UP)
+    assert anchor.scale_factor() == pytest.approx(1.0)
+
+
+def test_scale_factor_ignores_translation():
+    anchor = Anchor()
+    anchor.shift(np.array([10, -20, 30]))
+    assert anchor.scale_factor() == pytest.approx(1.0)
+
+
+def test_scale_factor_area_preserving_under_anisotropy():
+    anchor = Anchor()
+    anchor.stretch(2, dim=0).stretch(0.5, dim=1)
+    assert anchor.scale_factor() == pytest.approx(np.sqrt(2 * 0.5))
