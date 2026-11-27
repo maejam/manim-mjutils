@@ -26,10 +26,11 @@
   - [UI](#ui)
     - [Buttons](#Buttons)
     - [Cursor](#Cursor)
-  - [Typing](#typing)
-    - [V](#V)
   - [3D](#3D)
     - [CartesianCameraMixin](#CartesianCameraMixin)
+  - [Typing](#typing)
+    - [V](#V)
+  - [Helpers](#helpers)
 
 ---
 
@@ -216,6 +217,30 @@ class ClipVMobjectDemo(Scene):
 
 ```
 
+* `Anchor`: an invisible mobject recording every transformation applied to it.
+
+The `get_affine_map` method allows to recover the (linear transformation matrix, translation vector) tuple describing the transformation from the reference pose to the current one.
+The `apply_current_pose_to` method allows to directly apply that transfromation to any mobject.
+
+One limitation is that the Anchor cannot be directly added to a VMobject: wrap it into a Group (see example below).
+
+```python
+
+from manim import *
+from manim_mjutils import Anchor
+
+
+class AnchorDemo(Scene):
+    def construct(self):
+        t1 = Triangle()
+        t2 = t1.copy().next_to(t1)
+        self.add(t1, t2)
+        anchor = Anchor()
+        g = Group(t1, anchor)
+        self.play(g.animate.scale(0.5).shift(LEFT).rotate(PI / 2))
+        anchor.apply_current_pose_to(t2)
+        self.wait()
+```
 
 #### Text  
 
@@ -581,30 +606,6 @@ class CursorDemo(Scene):
         self.wait()
 ```  
 
-### Typing  
-
-#### V
-
-A simple function used to narrow the type of a Mobject to its vectorized counterpart.
-Useful to narrow the return type of a function returning conditionally a Group or a VGroup for instance.
-
-| input mob         | What type checkers will see    |
-|-------------------|--------------------------------|
-|  GroupDict        | VDict                          |
-|  VDict            | VDict                          |
-|  GroupDict|VDict  | VDict                          |
-|  Group            | VGroup                         |
-|  VGroup           | VGroup                         |
-|  Group|VGroup     | VGroup                         |
-|  Mobject          | VMobject                       |
-|  VMobject         | VMobject                       |
-|  Mobject|VMobject | VMobject                       |
-|  3                | -warning-                      |
-|  "string"         | -warning-                      |
-|  Group|VDict      | Mixed unions are unpredictable |
-
-If the `raise_` boolean parameter is ``True`` (default), a runtime check will be perfomed as well and an AssertionError will be raised if the input object is not a Mobject.
-
 ---
 
 ### 3D  
@@ -639,3 +640,44 @@ class CartesianCameraDemo(CartesianCameraMixin, ThreeDScene):
         self.set_camera_position()
         self.wait()
 ```  
+
+---
+
+### Typing  
+
+#### V
+
+A simple function used to narrow the type of a Mobject to its vectorized counterpart.
+Useful to narrow the return type of a function returning conditionally a Group or a VGroup for instance.
+
+| input mob         | What type checkers will see    |
+|-------------------|--------------------------------|
+|  GroupDict        | VDict                          |
+|  VDict            | VDict                          |
+|  GroupDict|VDict  | VDict                          |
+|  Group            | VGroup                         |
+|  VGroup           | VGroup                         |
+|  Group|VGroup     | VGroup                         |
+|  Mobject          | VMobject                       |
+|  VMobject         | VMobject                       |
+|  Mobject|VMobject | VMobject                       |
+|  3                | -warning-                      |
+|  "string"         | -warning-                      |
+|  Group|VDict      | Mixed unions are unpredictable |
+
+If the `raise_` boolean parameter is ``True`` (default), a runtime check will be perfomed as well and an AssertionError will be raised if the input object is not a Mobject.
+
+---
+
+### Helpers  
+
+Simple general purpose functions.
+
+* `get_parent`: 
+
+```
+def get_parent(
+    mobject: m.Mobject, root: m.Mobject | m.Scene
+) -> m.Mobject | m.Scene | None:
+    """Return the direct parent of ``mobject`` within ``root``'s family.
+```
